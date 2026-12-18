@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#008751">
 <title>MXRacer - Minna Xpress</title>
-<meta name="claude:search" content="MXRacer is a 3D arcade road racing game with a chase camera in the browser. Players pick an okada, keke, danfo bus or mail van and race three laps against three rivals on bright Nigerian-style town and express roads, dodging traffic, potholes, road blocks and police checkpoints. It has nitro boosts, coins, fuel, a mini-map, a speedometer and touch controls for phones.">
+<meta name="claude:search" content="MXRacer is a 3D arcade road racing game with a chase camera in the browser. Players pick an okada, keke, danfo bus or mail van and race three laps against three rivals on bright Nigerian-style town and express roads, dodging traffic, potholes, road blocks and police checkpoints. It has nitro boosts, coins, fuel, a mini-map, a speedometer, touch controls for phones, and online rooms where up to 4 friends race each other with a shared room code.">
 
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -84,6 +84,25 @@ td{padding:8px 12px;text-align:left;font-weight:700;font-size:15px;border-bottom
 tr.me td{background:rgba(255,212,0,.2);color:#ffe873}
 td.r{text-align:right;font-variant-numeric:tabular-nums}
 
+/* ---------- online lobby ---------- */
+.panelBox{background:rgba(18,22,30,.92);border:2px solid #2c3340;border-radius:18px;padding:16px;width:100%;max-width:560px;display:flex;flex-direction:column;gap:10px;text-align:left}
+.panelBox h4{color:#ffd400;font-size:15px;margin-top:4px}
+.inp{background:#0d1118;border:2px solid #3a4352;border-radius:12px;color:#fff;font:inherit;font-weight:700;font-size:17px;padding:10px 14px;width:100%;min-width:0;user-select:text;-webkit-user-select:text;touch-action:auto}
+.inp:focus{outline:none;border-color:#ffd400}
+.inp.code{text-transform:uppercase;letter-spacing:.3em;text-align:center;font-size:22px;flex:1}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{flex:1;min-width:110px;background:#232833;color:#fff;border:2px solid #3a4352;border-radius:10px;padding:9px 10px;font-weight:800;font-size:13px}
+.seg button.sel{background:#ffd400;color:#111;border-color:#ffd400}
+.seg button:disabled{cursor:default}.seg button:disabled:not(.sel){opacity:.5}
+.plist{display:flex;flex-direction:column;gap:6px}
+.plist div{display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(0,0,0,.35);border-radius:10px;padding:9px 12px;font-weight:700}
+.plist small{opacity:.7;font-size:12px}.plist .empty{opacity:.55;border:2px dashed rgba(255,255,255,.2);background:none}
+.roomcode{font-family:Impact,'Arial Black',sans-serif;font-size:46px;letter-spacing:.22em;color:#ffd400;text-align:center;line-height:1}
+.netmsg{min-height:20px;font-weight:700;color:#93c5fd;text-align:center;max-width:560px}
+.netmsg.err{color:#ff6b6b}
+.btn.blue{background:linear-gradient(#60a5fa,#2563eb);color:#fff}
+.btn:disabled{opacity:.55;cursor:default}
+body.mp .spOnly,body:not(.mp) .mpOnly{display:none!important}
 /* ---------- HUD buttons ---------- */
 #hudBtns{position:fixed;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:none;gap:10px;z-index:6}
 .hb{width:46px;height:46px;border-radius:50%;border:2px solid rgba(255,255,255,.5);background:rgba(0,0,0,.55);color:#fff;font-size:18px;font-weight:900;display:flex;align-items:center;justify-content:center}
@@ -150,6 +169,7 @@ td.r{text-align:right;font-variant-numeric:tabular-nums}
       <button class="btn yellow" id="bTrack">🛣️ Choose Track</button>
       <button class="btn dark" id="bHow">❓ How to Play</button>
     </div>
+    <button class="btn blue" id="bOnline" style="font-size:19px;padding:12px 30px">🌐 Play Online with Friends</button>
     <div class="hint" id="menuHint">Desktop: Arrow keys / WASD · Space = Nitro · P = Pause</div>
   </div>
 </section>
@@ -213,15 +233,46 @@ td.r{text-align:right;font-variant-numeric:tabular-nums}
   </div>
 </section>
 
+<!-- ONLINE -->
+<section class="screen solid" id="scr-online">
+  <div class="inner">
+    <h2>PLAY ONLINE</h2>
+    <div id="onJoin" class="panelBox">
+      <h4>Your name</h4>
+      <input class="inp" id="onName" maxlength="12" autocomplete="off" placeholder="e.g. Aisha">
+      <button class="btn yellow" id="bCreate">➕ Create a Room</button>
+      <h4>Or join a friend's room</h4>
+      <div style="display:flex;gap:8px"><input class="inp code" id="onCode" maxlength="5" autocomplete="off" placeholder="CODE"><button class="btn green" id="bJoin">Join ▶</button></div>
+      <div class="hint">Up to 4 players. Your browsers connect directly to each other, so everyone needs internet.</div>
+    </div>
+    <div id="onRoom" class="panelBox" style="display:none">
+      <div class="hint" style="text-align:center">ROOM CODE · share it with friends</div>
+      <div class="roomcode" id="onRoomCode">-----</div>
+      <div class="row"><button class="btn dark" id="bCopy">📋 Copy invite</button></div>
+      <h4>Racers</h4>
+      <div class="plist" id="onPlayers"></div>
+      <h4>Your ride</h4>
+      <div class="seg" id="onRider"></div>
+      <h4>Track <small class="hint" id="onHostOnly">(the host picks)</small></h4>
+      <div class="seg" id="onTrack"></div>
+      <h4>Opponents</h4>
+      <div class="seg" id="onFill"></div>
+      <button class="btn play" id="bStart" style="font-size:24px;padding:12px 36px;align-self:center;margin-top:6px">🏁 START RACE</button>
+    </div>
+    <div class="netmsg" id="onMsg"></div>
+    <button class="btn dark" id="bOnBack">◀ <span class="spOnly">Back</span><span class="mpOnly">Leave Room</span></button>
+  </div>
+</section>
 <!-- PAUSE -->
 <section class="screen" id="scr-pause">
   <div class="inner">
-    <h2>PAUSED</h2>
-    <div class="tag">Hold on small, Oga...</div>
+    <h2 id="pauseTitle">PAUSED</h2>
+    <div class="tag" id="pauseTag">Hold on small, Oga...</div>
     <div class="row" style="flex-direction:column;align-items:center">
       <button class="btn green" id="bResume" style="min-width:220px">▶ Resume</button>
-      <button class="btn yellow" id="bRestart" style="min-width:220px">↻ Restart Race</button>
-      <button class="btn dark" id="bQuit" style="min-width:220px">⌂ Main Menu</button>
+      <button class="btn yellow spOnly" id="bRestart" style="min-width:220px">↻ Restart Race</button>
+      <button class="btn dark spOnly" id="bQuit" style="min-width:220px">⌂ Main Menu</button>
+      <button class="btn dark mpOnly" data-mp="leave" style="min-width:220px">⌂ Leave Room</button>
     </div>
   </div>
 </section>
@@ -234,7 +285,11 @@ td.r{text-align:right;font-variant-numeric:tabular-nums}
     <div id="finBest"></div>
     <div class="stats3" id="finStats"></div>
     <table id="finTable"></table>
-    <div class="row">
+    <div class="row mpOnly">
+      <button class="btn green" data-mp="lobby">🏠 Back to Lobby</button>
+      <button class="btn dark" data-mp="leave">⌂ Leave Room</button>
+    </div>
+    <div class="row spOnly">
       <button class="btn green" data-go="race">↻ Play Again</button>
       <button class="btn yellow" data-go="rider">🛵 Change Rider</button>
       <button class="btn dark" data-go="track">🛣️ Change Track</button>
@@ -249,7 +304,11 @@ td.r{text-align:right;font-variant-numeric:tabular-nums}
     <div class="result" style="color:#ff4d4d">WRECKED!</div>
     <div class="tag" id="wreckSub">Your ride don scatter! Mechanic dey come...</div>
     <div class="stats3" id="wreckStats"></div>
-    <div class="row">
+    <div class="row mpOnly">
+      <button class="btn green" data-mp="lobby">🏠 Back to Lobby</button>
+      <button class="btn dark" data-mp="leave">⌂ Leave Room</button>
+    </div>
+    <div class="row spOnly">
       <button class="btn green" data-go="race">↻ Try Again</button>
       <button class="btn yellow" data-go="rider">🛵 Change Rider</button>
       <button class="btn dark" data-go="menu">⌂ Menu</button>
@@ -1027,11 +1086,11 @@ function syncScene(dt) {
     r.bounce = (r.bounce || 0) * Math.exp(-5 * dt);
     const accel = dt > 0 ? (r.speed - (r.lastSpeed || 0)) / dt : 0; r.lastSpeed = r.speed;
     r.pitch = lerp(r.pitch || 0, clamp(accel / 9000, -.05, .05), Math.min(1, dt * 6));
-    const st = r.isPlayer && !r.auto ? r.steer * clamp(sp / 450, 0, 1) : clamp(r.dv / 160, -1, 1) * clamp(sp / 450, 0, 1);
+    const st = (r.remote ? r.lean || 0 : r.isPlayer && !r.auto ? r.steer : clamp(r.dv / 160, -1, 1)) * clamp(sp / 450, 0, 1);
     const roll = r.kind === 'okada' ? st * .42 : -st * .05;
     m.position.set(r.x, Math.abs(Math.sin(t * 26)) * r.bounce * 7, r.y);
     m.rotation.set(roll + (r.dead ? .5 : 0), -r.angle, r.pitch);
-    m.visible = !(r.invuln > 0 && Math.floor(t * 18) % 2);
+    m.visible = !r.left && !(r.invuln > 0 && Math.floor(t * 18) % 2);
     if (ud.flame) { ud.flame.visible = r.nitroOn && !r.dead; ud.flame.scale.set(.8 + Math.random() * .5, 1, 1); }
     const br = r.braking || (r.isPlayer && r.stopT > 0);
     if (ud.brake !== br) { ud.brake = br; for (const tl of ud.tails) tl.material = BMAT(br ? '#ff2a2a' : '#7f1d1d'); }
@@ -1137,20 +1196,25 @@ let race = null;
 const cam = { x: 0, y: 0, a: 0, zoom: 1 };
 const GRID = [{ s: -95, d: -.42 }, { s: -95, d: .42 }, { s: -240, d: -.42 }, { s: -240, d: .42 }];
 
-function newRace(trackIdx, riderId, demo) {
+function newRace(trackIdx, riderId, demo, net) {
   const def = TRACKS[trackIdx], T = getTrack(trackIdx);
   race = {
     def, T, trackIdx, demo, state: demo ? 'demo' : 'countdown', time: 0, t: 0, cd: 3.2, lastN: 4, goT: 0,
     racers: [], traffic: [], potholes: [], blocks: [], pickups: [], checkpoints: [],
     parts: [], skids: [], pops: [], msg: null, shake: 0, flash: 0, slowT: 0, finishedCount: 0,
-    fuelRate: 100 / (2.3 * T.L / 520), player: null, camTarget: null, overlayT: 0, lowFuelWarned: false
+    fuelRate: 100 / (2.3 * T.L / 520), player: null, camTarget: null, overlayT: 0, lowFuelWarned: false, mp: !!net, netId: net ? net.id : 0
   };
-  genEntities(race);
+  if (net) {
+    // same seed on every player's machine = identical potholes, blocks, pickups and traffic
+    const R0 = Math.random; Math.random = mkRng(net.seed);
+    try { genEntities(race); } finally { Math.random = R0; }
+    setupNetRacers(net);
+  } else genEntities(race);
   const others = riderId ? RIDER_IDS.filter(r => r !== riderId) : RIDER_IDS.slice();
-  others.forEach((rid, i) => race.racers.push(mkRacer(rid, false, i, def.aiSkill * (demo ? 0.95 : 1) * [1, .985, .97, .96][i])));
+  if (!net) others.forEach((rid, i) => race.racers.push(mkRacer(rid, false, i, def.aiSkill * (demo ? 0.95 : 1) * [1, .985, .97, .96][i])));
   if (riderId) { race.player = mkRacer(riderId, true, 3, 1); race.racers.push(race.player); }
   race.camTarget = race.player || race.racers.find(r => r.rider.id === sel.rider) || race.racers[0];
-  for (const r of race.racers) if (!r.isPlayer) syncAI(r, 0);
+  for (const r of race.racers) if (!r.isPlayer && !r.remote) syncAI(r, 0);
   updateTraffic(0);
   setupRaceGfx(race);
   snapCam();
@@ -1223,6 +1287,7 @@ function genEntities(r) {
 const keys = {};
 const touchState = { left: 0, right: 0, gas: 0, brake: 0, nitro: 0 };
 window.addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
   const k = e.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
   if (keys[k]) return;
@@ -1236,6 +1301,7 @@ window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; p
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 
 function getInput() {
+  if (race && race.mpMenu) return { up: false, down: false, steer: 0, nitro: false };
   return {
     up: !!(keys.arrowup || keys.w || touchState.gas),
     down: !!(keys.arrowdown || keys.s || touchState.brake),
@@ -1299,6 +1365,7 @@ function updateTraffic(dt) {
       if (o.laneT <= 0) { o.laneT = rand(4, 11); if (Math.random() < .5) o.targetD = pick(o.lanes) * T.halfW; }
       const dd = clamp(o.targetD - o.d, -40 * dt, 40 * dt);
       o.d += dd + o.pushD * dt; o.dv = dd / dt + o.pushD;
+      if (o.es || o.ed) { const k = Math.min(1, dt * 4); o.s = mod(o.s + o.es * k, T.L); o.es -= o.es * k; o.d += o.ed * k; o.ed -= o.ed * k; }
       o.pushD *= Math.exp(-3 * dt); o.wob *= Math.exp(-2.5 * dt);
       o.d = clamp(o.d, -T.halfW + o.hw + 4, T.halfW - o.hw - 4);
     }
@@ -1337,7 +1404,7 @@ function updateAI(r, dt) {
   const look = (i + Math.round(240 / T.step)) % T.N;
   let target = st.maxSpeed * r.skill * clamp(1 - T.curvA[i] * 95, 0.6, 1);
   if (r.finished) target *= 0.6;
-  const pl = race.player;
+  const pl = race.mp ? leadHuman() : race.player;
   if (pl && !race.demo && !r.finished && !pl.finished && !pl.dead) {
     const gap = pl.prog - r.prog;
     if (gap > 400) target *= 1 + Math.min(0.13, gap / 7000);
@@ -1568,11 +1635,11 @@ function playerCollisions(p) {
     const dx = r.x - p.x, dy = r.y - p.y; if (dx * dx + dy * dy > 140 * 140) continue;
     const h = capHit(pc, caps(r.x, r.y, r.angle, r.len, r.wid));
     if (!h) continue;
-    const myW = p.rider.id === 'danfo' ? .3 : p.rider.id === 'okada' ? .75 : .5;
+    const myW = r.remote ? 1 : p.rider.id === 'danfo' ? .3 : p.rider.id === 'okada' ? .75 : .5;
     p.x += h.nx * h.pen * myW; p.y += h.ny * h.pen * myW;
-    r.d -= (h.nx * r.nx + h.ny * r.ny) * h.pen * (1 - myW) * 1.5;
+    if (!r.remote) r.d -= (h.nx * r.nx + h.ny * r.ny) * h.pen * (1 - myW) * 1.5;
     const avg = (p.speed + r.speed) / 2;
-    p.speed = lerp(p.speed, avg, .35); r.speed = lerp(r.speed, avg, .35);
+    p.speed = lerp(p.speed, avg, .35); if (!r.remote) r.speed = lerp(r.speed, avg, .35);
     if (p.bumpCD <= 0) { p.bumpCD = .35; Snd.bump(); race.shake = Math.max(race.shake, 4); emit(h.cx, h.cy, 6, { colors: ['#ffd400', '#fff'], spd: 200, life: .3, size: 3, type: 'spark' }); }
   }
   // potholes
@@ -1655,7 +1722,8 @@ function update(dt) {
   updateTraffic(sdt);
   for (const r of race.racers) {
     if (r.dead) continue;
-    if (r.isPlayer && !r.auto) updatePlayer(r, sdt); else updateAI(r, sdt);
+    if (r.remote) updateRemote(r, sdt);
+    else if (r.isPlayer && !r.auto) updatePlayer(r, sdt); else updateAI(r, sdt);
   }
   if (p && p.dead && Math.random() < .5) emit(p.x, p.y, 1, { colors: ['#282828', '#464646'], spd: 30, life: 1.6, size: 10, type: 'smoke', grow: 30, drag: 1, h: 20 });
   // pickups respawn
@@ -1663,8 +1731,9 @@ function update(dt) {
   // standings / laps
   if (!race.demo) {
     for (const r of race.racers) {
-      if (!r.finished && r.prog >= LAPS * T.L && !r.dead) {
-        r.finished = true; r.finishTime = race.time; r.place = ++race.finishedCount;
+      if (!r.finished && !r.remote && r.prog >= LAPS * T.L && !r.dead) {
+        r.place = 1 + race.racers.filter(q => q.finished).length;
+        r.finished = true; r.finishTime = race.time; race.finishedCount++;
         if (r.isPlayer) onPlayerFinish(r);
         else if (p && !p.finished) pop(r.x, r.y, r.name.toUpperCase() + ' FINISHED!', '#fff');
       }
@@ -1672,9 +1741,10 @@ function update(dt) {
     const order = race.racers.slice().sort((a, b) => {
       if (a.finished && b.finished) return a.finishTime - b.finishTime;
       if (a.finished) return -1; if (b.finished) return 1;
+      if (a.dead !== b.dead) return a.dead ? 1 : -1;
       return b.prog - a.prog;
     });
-    order.forEach((r, i) => { if (!r.finished) r.place = i + 1; });
+    order.forEach((r, i) => { if (!r.finished || race.mp) r.place = i + 1; });
     if (p && !p.finished && !p.dead) {
       const lap = clamp(Math.floor(p.prog / T.L) + 1, 1, LAPS);
       if (lap > p.lap) {
@@ -1730,11 +1800,11 @@ function render(dt) {
   c.clearRect(0, 0, W, H);
   // rival name tags
   for (const r of race.racers) {
-    if ((r.isPlayer && !r.auto) || !near(r.x, r.y, 900)) continue;
+    if ((r.isPlayer && !r.auto) || r.left || !near(r.x, r.y, r.human ? 1400 : 900)) continue;
     const s = toScreen(r.x, 62, r.y); if (!s) continue;
     c.font = 'bold 12px Arial'; const tw = c.measureText(r.name).width + 14;
     c.fillStyle = 'rgba(0,0,0,.6)'; rrect(c, s[0] - tw / 2, s[1] - 10, tw, 19, 9); c.fill();
-    c.fillStyle = r.isPlayer ? '#7dffb0' : RIDERS[r.rider.id].color; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(r.name, s[0], s[1]);
+    c.fillStyle = r.isPlayer ? '#7dffb0' : r.human ? '#7dd3fc' : RIDERS[r.rider.id].color; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(r.name, s[0], s[1]);
   }
   // floating popups
   for (const q of race.pops) {
@@ -1783,7 +1853,7 @@ function drawHUD(c) {
   const nw = c.measureText(String(place)).width;
   c.font = `900 ${compact ? 16 : 20}px Impact, Arial Black, sans-serif`;
   c.fillText(SUF[place], pad + 14 + nw, top + (compact ? 26 : 34));
-  c.fillStyle = 'rgba(255,255,255,.7)'; c.fillText('/4', pad + 14 + nw, top + (compact ? 47 : 60));
+  c.fillStyle = 'rgba(255,255,255,.7)'; c.fillText('/' + race.racers.length, pad + 14 + nw, top + (compact ? 47 : 60));
   c.textAlign = 'right'; c.fillStyle = '#fff';
   c.font = `bold ${compact ? 11 : 12}px Arial`; c.fillStyle = 'rgba(255,255,255,.65)'; c.fillText('LAP', pad + pw - 12, top + 20);
   c.font = `900 ${compact ? 24 : 30}px Impact, Arial Black, sans-serif`; c.fillStyle = '#fff';
@@ -1855,8 +1925,8 @@ function drawMinimap(c, x, y, size) {
   c.fillStyle = '#fff'; c.fillRect(ox + T.xs[0] * sc - 3, oy + T.ys[0] * sc - 3, 6, 6);
   for (const cp of race.checkpoints) { const P = posAt(T, cp.s, 0); c.fillStyle = Math.floor(race.t * 4) % 2 ? '#3b82f6' : '#ef4444'; c.beginPath(); c.arc(ox + P.x * sc, oy + P.y * sc, 3.5, 0, TAU); c.fill(); }
   for (const r of race.racers) {
-    if (r.isPlayer) continue;
-    c.fillStyle = RIDERS[r.rider.id].color; c.strokeStyle = '#000'; c.lineWidth = 1.5;
+    if (r.isPlayer || r.left) continue;
+    c.fillStyle = RIDERS[r.rider.id].color; c.strokeStyle = r.human ? '#fff' : '#000'; c.lineWidth = r.human ? 2.5 : 1.5;
     c.beginPath(); c.arc(ox + r.x * sc, oy + r.y * sc, 4, 0, TAU); c.fill(); c.stroke();
   }
   const p = race.player;
@@ -1891,7 +1961,7 @@ function drawSpeedo(c, cx, cy, R, p) {
    ===================================================================== */
 function show(name) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === 'scr-' + name));
-  $('menuMute').style.display = ['menu', 'rider', 'track', 'how'].includes(name) ? 'flex' : 'none';
+  $('menuMute').style.display = ['menu', 'rider', 'track', 'how', 'online'].includes(name) ? 'flex' : 'none';
 }
 function setRaceUI(on) {
   $('hudBtns').style.display = on ? 'flex' : 'none';
@@ -1918,16 +1988,25 @@ function startRace() {
   show(null); setRaceUI(true);
   msg(TRACKS[sel.track].name.toUpperCase(), TRACKS[sel.track].tag + ' • ' + LAPS + ' laps', '#fff', 2.6);
 }
-function pauseGame() {
+function pauseGame(byUser) {
   if (!race || race.demo || !['countdown', 'race', 'done'].includes(race.state)) return;
+  if (race.mp) {
+    // online races can't be paused: open the menu over the running race instead
+    if (!byUser || race.mpMenu) return;
+    race.mpMenu = true; $('pauseTitle').textContent = 'MENU'; $('pauseTag').textContent = 'The race no dey wait o! Your ride is still rolling.';
+    show('pause'); setRaceUI(false);
+    return;
+  }
+  $('pauseTitle').textContent = 'PAUSED'; $('pauseTag').textContent = 'Hold on small, Oga...';
   race.prev = race.state; race.state = 'paused'; Snd.engine(false);
   show('pause'); setRaceUI(false);
 }
 function resumeGame() {
+  if (race && race.mpMenu) { race.mpMenu = false; show(null); setRaceUI(true); return; }
   if (!race || race.state !== 'paused') return;
   race.state = race.prev; show(null); setRaceUI(true); last = performance.now();
 }
-function togglePause() { if (!race) return; if (race.state === 'paused') resumeGame(); else pauseGame(); }
+function togglePause() { if (!race) return; if (race.state === 'paused' || race.mpMenu) resumeGame(); else pauseGame(true); }
 function toggleMute() {
   Snd.init(); Snd.setMuted(!Snd.muted);
   const ic = Snd.muted ? '🔇' : '🔊'; $('btnMute').textContent = ic; $('menuMute').textContent = ic;
@@ -1937,7 +2016,7 @@ $('btnMute').textContent = $('menuMute').textContent = Snd.muted ? '🔇' : '�
 
 function showFinish() {
   const p = race.player, T = race.T, place = p.place;
-  race.state = 'results'; setRaceUI(false); Snd.engine(false);
+  race.state = 'results'; race.mpMenu = false; setRaceUI(false); Snd.engine(false);
   const titles = ['', '🏆 YOU WIN!', '2ND PLACE', '3RD PLACE', '4TH PLACE'];
   const subs = ['', 'Oya! You be the King of Minna Road!', 'E no reach! Small thing remain.', 'Not bad, but Oga still dey front.', 'Wahala dey o! Next time, no brake!'];
   const cols = ['', '#ffd400', '#e5e7eb', '#f59e0b', '#ff6b6b'];
@@ -1947,15 +2026,24 @@ function showFinish() {
   $('finBest').innerHTML = race.newBest ? '<span class="newbest">⭐ NEW BEST TIME ON ' + race.def.name.toUpperCase() + '!</span>'
     : `<span class="chip">Best: <b>${fmt(race.prevBest && race.prevBest.t)}</b> (${race.prevBest ? race.prevBest.rider : ''})</span>`;
   $('finStats').innerHTML = `<div><small>RACE TIME</small><b>${fmt(p.finishTime)}</b></div><div><small>CASH</small><b>₦${p.coins.toLocaleString()}</b></div><div><small>CRASHES</small><b>${p.crashes}</b></div><div><small>HEALTH</small><b>${Math.round(p.health)}%</b></div>`;
-  const L3 = LAPS * T.L;
-  const rows = race.racers.map(r => ({ r, t: r.finished ? r.finishTime : race.time + Math.max(0, L3 - r.prog) / Math.max(250, r.rider.maxSpeed * .8) }))
-    .sort((a, b) => a.t - b.t);
-  $('finTable').innerHTML = rows.map((x, i) => `<tr class="${x.r.isPlayer ? 'me' : ''}"><td>${ordinal(i + 1)}</td><td>${x.r.isPlayer ? 'YOU' : x.r.name} <span style="opacity:.6">· ${x.r.rider.name}</span></td><td class="r">${fmt(x.t)}</td></tr>`).join('');
+  $('finTable').innerHTML = finTableHTML();
   show('finish');
+}
+function finTableHTML() {
+  const T = race.T, L3 = LAPS * T.L;
+  let rows;
+  if (race.mp) {
+    rows = race.racers.slice().sort((a, b) => a.place - b.place)
+      .map(r => ({ r, txt: r.finished ? fmt(r.finishTime) : r.left ? 'LEFT' : r.dead ? 'WRECKED' : 'racing…' }));
+  } else {
+    rows = race.racers.map(r => ({ r, t: r.finished ? r.finishTime : race.time + Math.max(0, L3 - r.prog) / Math.max(250, r.rider.maxSpeed * .8) }))
+      .sort((a, b) => a.t - b.t).map(x => ({ r: x.r, txt: fmt(x.t) }));
+  }
+  return rows.map((x, i) => `<tr class="${x.r.isPlayer ? 'me' : ''}"><td>${ordinal(i + 1)}</td><td>${x.r.isPlayer ? 'YOU' : esc(x.r.name)}${x.r.human && !x.r.isPlayer ? ' 🌐' : ''} <span style="opacity:.6">· ${x.r.rider.name}</span></td><td class="r">${x.txt}</td></tr>`).join('');
 }
 function showWreck() {
   const p = race.player;
-  race.state = 'over'; setRaceUI(false); Snd.engine(false);
+  race.state = 'over'; race.mpMenu = false; setRaceUI(false); Snd.engine(false);
   const lines = ['Your ' + p.rider.name + ' don scatter! Mechanic dey come...', 'Chai! Na panel beater go chop this one.', 'E don finish! Drive with sense next time.'];
   $('wreckSub').textContent = pick(lines);
   $('wreckStats').innerHTML = `<div><small>LAP</small><b>${Math.min(p.lap, LAPS)}/${LAPS}</b></div><div><small>TIME</small><b>${fmt(race.time)}</b></div><div><small>CASH</small><b>₦${p.coins.toLocaleString()}</b></div>`;
@@ -2020,19 +2108,365 @@ $('btnMute').onclick = () => toggleMute();
 $('menuMute').onclick = () => toggleMute();
 
 /* =====================================================================
+   ONLINE MULTIPLAYER (peer-to-peer via PeerJS, loaded only when needed)
+   The host runs the AI rivals and traffic and relays everyone's state.
+   Each player drives their own vehicle locally and broadcasts it.
+   ===================================================================== */
+const NET_V = 1, NET_PREFIX = 'mxracer-v1-', CODE_CH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', NET_HZ = 66, NET_TIMEOUT = 20000;
+const PEER_SRC = ['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js', 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
+const EXTRA_NAMES = ['Bala', 'Ngozi', 'Sani', 'Ada', 'Yusuf', 'Kemi', 'Ibrahim', 'Zainab'];
+const ALT_COLORS = { okada: ['#dc2626', '#1d4ed8', '#111827'], keke: ['#22c55e', '#38bdf8', '#f97316'], danfo: ['#f97316', '#e5e7eb', '#22c55e'], van: ['#fde047', '#38bdf8', '#a3e635'] };
+let MP = null;
+
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const cleanName = s => String(s || '').replace(/[<>]/g, '').trim().slice(0, 12) || 'Rider';
+function netMsg(text, err) { const el = $('onMsg'); el.textContent = text || ''; el.classList.toggle('err', !!err); }
+function netErrText(e) {
+  const t = e && e.type;
+  if (t === 'peer-unavailable') return 'Room not found. Check the code and try again.';
+  if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') return 'Could not reach the online service. Check your internet and try again.';
+  if (t === 'browser-incompatible') return 'This browser does not support online play.';
+  return 'Connection problem' + (t ? ' (' + t + ')' : '') + '. Try again.';
+}
+function loadPeer() {
+  if (window.Peer) return Promise.resolve();
+  return PEER_SRC.reduce((pr, src) => pr.catch(() => new Promise((ok, no) => {
+    const s = document.createElement('script'); s.src = src;
+    s.onload = () => window.Peer ? ok() : no(); s.onerror = () => { s.remove(); no(); };
+    document.head.appendChild(s);
+  })), Promise.reject());
+}
+function myName() {
+  const n = cleanName($('onName').value);
+  $('onName').value = n; store.set('name', n); return n;
+}
+function setBusy(b) { $('bCreate').disabled = $('bJoin').disabled = b; }
+
+/* ---- lobby UI ---- */
+function openOnline(text, err) {
+  demoFor('online');
+  if (MP) { renderRoom(); return; }
+  $('onJoin').style.display = 'flex'; $('onRoom').style.display = 'none';
+  if (!$('onName').value) $('onName').value = store.get('name', 'Rider' + Math.floor(10 + Math.random() * 90));
+  setBusy(false); netMsg(text || '', err);
+}
+function seg(id, opts, cur, onPick) {
+  const box = $(id); box.innerHTML = '';
+  for (const [v, label] of opts) {
+    const b = document.createElement('button');
+    b.textContent = label; if (v === cur) b.className = 'sel';
+    if (onPick) b.onclick = () => { Snd.click(); onPick(v); }; else b.disabled = true;
+    box.appendChild(b);
+  }
+}
+function renderRoom() {
+  if (!MP) return;
+  const host = MP.role === 'host', me = MP.players.find(p => p.id === MP.myId);
+  $('onJoin').style.display = 'none'; $('onRoom').style.display = 'flex';
+  $('onRoomCode').textContent = MP.code;
+  $('onPlayers').innerHTML = MP.players.map((p, i) =>
+    `<div><span>${i === 0 ? '👑 ' : ''}${esc(p.name)}${p.id === MP.myId ? ' <small>(you)</small>' : ''}</span><small>${esc(RIDERS[p.rider] ? RIDERS[p.rider].name : '')} · ${p.st === 'racing' ? '🏁 racing' : 'in lobby'}</small></div>`).join('') +
+    (MP.players.length < 4 ? `<div class="empty"><span>Waiting for friends…</span><small>${4 - MP.players.length} free</small></div>` : '');
+  seg('onRider', RIDER_IDS.map(id => [id, RIDERS[id].name]), me ? me.rider : sel.rider, v => {
+    sel.rider = v; store.set('rider', v); if (me) me.rider = v;
+    if (host) mpLobbyOut(); else netSend({ t: 'rider', rider: v });
+    renderRoom();
+  });
+  seg('onTrack', TRACKS.map((t, i) => [i, t.name]), MP.track, host ? v => { MP.track = sel.track = v; store.set('track', v); mpLobbyOut(); renderRoom(); } : null);
+  seg('onFill', [[true, '🤖 Fill with AI'], [false, '👥 Humans only']], MP.fill, host ? v => { MP.fill = v; mpLobbyOut(); renderRoom(); } : null);
+  $('onHostOnly').style.display = host ? 'none' : '';
+  $('bStart').style.display = host ? '' : 'none';
+  const n = MP.players.length;
+  if (host) netMsg(n < 2 ? 'Share the room code with a friend. You need at least 2 players to start.' : n + ' players ready. Start when you like!');
+  else netMsg(MP.players.some(p => p.st === 'racing' && p.id !== MP.myId) ? 'A race is on. You will join the next one…' : 'Waiting for the host to start the race…');
+}
+
+/* ---- create / join / leave ---- */
+async function mpCreate() {
+  if (MP) return;
+  const name = myName(); setBusy(true); netMsg('Creating room…');
+  try { await loadPeer(); } catch (e) { setBusy(false); netMsg('Could not load online play. Check your internet connection.', true); return; }
+  const attempt = n => {
+    const code = Array.from({ length: 5 }, () => CODE_CH[Math.floor(Math.random() * CODE_CH.length)]).join('');
+    const peer = new Peer(NET_PREFIX + code, { debug: 0 });
+    peer.on('open', id => {
+      if (MP) return;
+      MP = { role: 'host', peer, code, myId: id, name, players: [{ id, name, rider: sel.rider, st: 'lobby' }], track: sel.track, fill: true,
+        conns: {}, seen: {}, raceId: 0, sendT: 0, pingT: 0, snapN: 0, finT: 0 };
+      peer.on('connection', hostConn);
+      enterRoom();
+    });
+    peer.on('disconnected', () => { if (MP && MP.peer === peer && !peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch (e) {} }, 1500); });
+    peer.on('error', e => {
+      if (e.type === 'unavailable-id' && n < 4 && !MP) { peer.destroy(); attempt(n + 1); return; }
+      if (MP && MP.peer === peer) { if (e.type !== 'peer-unavailable') netMsg(netErrText(e), true); return; }
+      peer.destroy(); setBusy(false); netMsg(netErrText(e), true);
+    });
+  };
+  attempt(0);
+}
+async function mpJoin() {
+  if (MP) return;
+  const code = $('onCode').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  $('onCode').value = code;
+  if (code.length !== 5) { netMsg('Enter the 5-letter room code.', true); return; }
+  const name = myName(); setBusy(true); netMsg('Joining room ' + code + '…');
+  try { await loadPeer(); } catch (e) { setBusy(false); netMsg('Could not load online play. Check your internet connection.', true); return; }
+  const peer = new Peer({ debug: 0 });
+  let done = false;
+  const fail = text => { if (done) return; done = true; clearTimeout(to); peer.destroy(); setBusy(false); netMsg(text, true); };
+  const to = setTimeout(() => fail('Could not reach room ' + code + '. Check the code, or ask the host to create a new room.'), 15000);
+  peer.on('open', id => {
+    const conn = peer.connect(NET_PREFIX + code, { serialization: 'json', reliable: true });
+    conn.on('open', () => {
+      if (done) return; done = true; clearTimeout(to);
+      MP = { role: 'client', peer, conn, code, myId: id, name, players: [], track: 0, fill: true, raceId: -1, hostSeen: performance.now(), sendT: 0, pingT: 0, finT: 0 };
+      conn.send({ t: 'hello', v: NET_V, name, rider: sel.rider });
+      enterRoom();
+    });
+    conn.on('data', clientData);
+    conn.on('close', () => { if (MP && MP.conn === conn) hostGone('The host closed the room.'); });
+  });
+  peer.on('error', e => { if (!done) fail(netErrText(e)); else if (MP && MP.peer === peer && e.type !== 'peer-unavailable') netMsg(netErrText(e), true); });
+}
+function enterRoom() {
+  document.body.classList.add('mp'); setBusy(false);
+  Snd.click(); renderRoom();
+}
+function mpLeave(text, err) {
+  if (MP) {
+    if (MP.role === 'host') netSend({ t: 'bye', why: 'The host closed the room.' }); else netSend({ t: 'bye' });
+    const peer = MP.peer; MP = null;
+    setTimeout(() => { try { peer.destroy(); } catch (e) {} }, 300);
+  }
+  document.body.classList.remove('mp');
+  if (race && race.mp) race.mp = false;
+  openOnline(text, err);
+}
+function hostGone(why) { if (MP && MP.role === 'client') mpLeave(why, true); }
+
+/* ---- messaging ---- */
+function netSend(d) {
+  if (!MP) return;
+  const cs = MP.role === 'host' ? Object.values(MP.conns) : [MP.conn];
+  for (const c of cs) if (c && c.open) { try { c.send(d); } catch (e) {} }
+}
+function mpLobbyOut() { if (MP && MP.role === 'host') netSend({ t: 'lobby', players: MP.players, track: MP.track, fill: MP.fill }); }
+function mpStatus(st) {
+  if (!MP) return;
+  const me = MP.players.find(p => p.id === MP.myId); if (me) me.st = st;
+  if (MP.role === 'host') mpLobbyOut(); else netSend({ t: 'status', st });
+}
+function hostConn(c) {
+  c.on('data', d => hostData(c, d));
+  c.on('close', () => dropPlayer(c.peer));
+  c.on('error', () => dropPlayer(c.peer));
+}
+function hostData(c, d) {
+  if (!MP || MP.role !== 'host' || !d || typeof d !== 'object') return;
+  MP.seen[c.peer] = performance.now();
+  if (d.t === 'hello') {
+    const no = why => { try { c.send({ t: 'bye', why }); } catch (e) {} setTimeout(() => c.close(), 400); };
+    if (d.v !== NET_V) return no('The host has a different version of MXRacer. Both players should refresh the page.');
+    if (MP.players.length >= 4) return no('That room is full (4 players).');
+    MP.conns[c.peer] = c;
+    MP.players.push({ id: c.peer, name: cleanName(d.name), rider: RIDERS[d.rider] ? d.rider : 'keke', st: 'lobby' });
+    Snd.coin(); mpLobbyOut(); renderRoom();
+    return;
+  }
+  const pl = MP.players.find(p => p.id === c.peer); if (!pl) return;
+  if (d.t === 's') {
+    const r = race && race.mp && race.netId === d.id && race.racers.find(q => q.peerId === c.peer);
+    if (r && Array.isArray(d.r)) unpackR(r, d.r);
+  } else if (d.t === 'rider' && RIDERS[d.rider]) { pl.rider = d.rider; mpLobbyOut(); renderRoom(); }
+  else if (d.t === 'status') { pl.st = d.st === 'racing' ? 'racing' : 'lobby'; mpLobbyOut(); renderRoom(); }
+  else if (d.t === 'bye') dropPlayer(c.peer);
+}
+function dropPlayer(id) {
+  if (!MP || MP.role !== 'host') return;
+  const i = MP.players.findIndex(p => p.id === id);
+  if (i <= 0) return;
+  const pl = MP.players[i];
+  MP.players.splice(i, 1);
+  const c = MP.conns[id]; delete MP.conns[id]; delete MP.seen[id];
+  try { c && c.close(); } catch (e) {}
+  const r = race && race.mp && race.racers.find(q => q.peerId === id);
+  if (r && !r.left) racerLeft(r);
+  else if (race && race.mp && race.player) pop(race.player.x, race.player.y, pl.name.toUpperCase() + ' LEFT', '#fff');
+  mpLobbyOut(); renderRoom();
+}
+function clientData(d) {
+  if (!MP || MP.role !== 'client' || !d || typeof d !== 'object') return;
+  MP.hostSeen = performance.now();
+  if (d.t === 'lobby') { MP.players = Array.isArray(d.players) ? d.players : []; MP.track = d.track | 0; MP.fill = !!d.fill; renderRoom(); }
+  else if (d.t === 'start') beginNetRace(d);
+  else if (d.t === 'snap') applySnap(d);
+  else if (d.t === 'bye') hostGone(d.why || 'The host closed the room.');
+}
+
+/* ---- racing ---- */
+function mpStart() {
+  if (!MP || MP.role !== 'host') return;
+  if (MP.players.length < 2) { netMsg('You need at least 2 players. Share the room code first.', true); return; }
+  const humans = MP.players.slice();
+  for (let i = humans.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [humans[i], humans[j]] = [humans[j], humans[i]]; }
+  const slots = [];
+  if (MP.fill) {
+    const used = humans.map(h => h.rider), pool = RIDER_IDS.filter(r => !used.includes(r)).concat(RIDER_IDS);
+    for (let i = 0; i < 4 - humans.length; i++) slots.push({ ai: 1, rider: pool[i] });
+  }
+  for (const h of humans) slots.push({ id: h.id, name: h.name, rider: h.rider });
+  const d = { t: 'start', id: MP.raceId + 1, seed: Math.floor(Math.random() * 2147483647), track: MP.track, slots };
+  netSend(d);
+  beginNetRace(d);
+}
+function beginNetRace(d) {
+  if (!MP || !TRACKS[d.track] || !Array.isArray(d.slots)) return;
+  Snd.init();
+  MP.raceId = d.id; sel.track = d.track;
+  newRace(d.track, null, false, d);
+  show(null); setRaceUI(true);
+  const humans = race.racers.filter(r => r.human).length;
+  msg(TRACKS[d.track].name.toUpperCase(), humans + ' players online • ' + LAPS + ' laps', '#fff', 2.6);
+  mpStatus('racing');
+}
+function setupNetRacers(net) {
+  const def = race.def, usedNames = {}, perRider = {};
+  net.slots.forEach((sl, i) => {
+    if (i > 3 || !RIDERS[sl.rider]) return;
+    const me = sl.id === MP.myId;
+    const r = mkRacer(sl.rider, me, i, sl.ai ? def.aiSkill * [1, .985, .97, .96][i] : 1);
+    r.human = !sl.ai; r.peerId = sl.id || null;
+    let nm = me ? 'YOU' : sl.ai ? AI_NAMES[sl.rider] : cleanName(sl.name);
+    if (sl.ai && usedNames[nm]) nm = EXTRA_NAMES.find(x => !usedNames[x]) || nm;
+    usedNames[nm] = 1; r.name = nm;
+    r.remote = !me && (MP.role === 'client' || !sl.ai);
+    const k = perRider[sl.rider] = (perRider[sl.rider] || 0) + 1;
+    if (k > 1) r.look.color = ALT_COLORS[sl.rider][(k - 2) % 3];
+    if (me) race.player = r;
+    race.racers.push(r);
+  });
+}
+function leadHuman() {
+  let best = null;
+  for (const r of race.racers) if (r.human && !r.finished && !r.dead && (!best || r.prog > best.prog)) best = r;
+  return best;
+}
+const r1 = v => Math.round(v * 10) / 10;
+function packR(r) {
+  if (r.remote && r.netS) return r.netS.raw;
+  const lean = r.isPlayer && !r.auto ? r.steer : clamp((r.dv || 0) / 160, -1, 1);
+  return [r1(r.x), r1(r.y), Math.round(r.angle * 1000) / 1000, Math.round(r.speed), Math.round(r.prog), Math.round(r.d), Math.round(lean * 100) / 100,
+    (r.nitroOn ? 1 : 0) | (r.braking || r.stopT > 0 ? 2 : 0) | (r.dead ? 4 : 0) | (r.left ? 8 : 0), r.finishTime ? Math.round(r.finishTime * 1000) / 1000 : 0, Math.round(r.health)];
+}
+function unpackR(r, a) {
+  if (a.length < 10 || !a.slice(0, 6).every(Number.isFinite)) return;
+  r.netS = { x: a[0], y: a[1], a: a[2], sp: a[3], pr: a[4], d: a[5], ln: +a[6] || 0, f: a[7] | 0, ft: +a[8] || 0, h: +a[9] || 0, at: performance.now(), raw: a };
+}
+function applySnap(d) {
+  if (!race || !race.mp || race.netId !== d.id || !Array.isArray(d.r)) return;
+  d.r.forEach((a, i) => { const r = race.racers[i]; if (r && r.remote && Array.isArray(a)) unpackR(r, a); });
+  if (Array.isArray(d.tr)) {
+    const L = race.T.L;
+    d.tr.forEach((a, i) => {
+      const o = race.traffic[i]; if (!o || !Array.isArray(a)) return;
+      const e = mod(a[0] - o.s + L / 2, L) - L / 2;
+      if (Math.abs(e) > 400) { o.s = mod(a[0], L); o.es = 0; } else o.es = e;
+      o.ed = a[1] - o.d; o.speed = a[2]; o.targetD = a[3]; o.laneT = 99;
+    });
+  }
+}
+function updateRemote(r, dt) {
+  const n = r.netS; if (!n) return;
+  const T = race.T, age = Math.min(.25, (performance.now() - n.at) / 1000);
+  const ex = n.x + Math.cos(n.a) * n.sp * age, ey = n.y + Math.sin(n.a) * n.sp * age, dx = ex - r.x, dy = ey - r.y;
+  if (dx * dx + dy * dy > 250 * 250) { r.x = ex; r.y = ey; r.angle = n.a; }
+  else { const k = Math.min(1, dt * 12); r.x += dx * k; r.y += dy * k; r.angle += angDiff(r.angle, n.a) * k; }
+  r.speed = n.sp; r.prog = n.pr + n.sp * age; r.d = n.d; r.lean = n.ln; r.health = n.h;
+  r.sMod = mod(r.prog, T.L); r.idx = Math.floor(r.sMod / T.step) % T.N; r.nx = T.nx[r.idx]; r.ny = T.ny[r.idx];
+  r.nitroOn = !!(n.f & 1); r.braking = !!(n.f & 2);
+  if (r.nitroOn && Math.random() < .6 && near(r.x, r.y, 900)) flameFX(r);
+  if (n.ft && !r.finished) {
+    r.finished = true; r.finishTime = n.ft;
+    const p = race.player; if (p && !p.finished) pop(r.x, r.y, r.name.toUpperCase() + ' FINISHED!', '#fff');
+  }
+  if (n.f & 8) racerLeft(r);
+  else if (n.f & 4) remoteWreck(r);
+}
+function remoteWreck(r) {
+  r.dead = true; r.speed = 0; r.nitroOn = false;
+  if (near(r.x, r.y, 1200)) {
+    emit(r.x, r.y, 30, { colors: ['#ffd400', '#ff8a00', '#ff3d00', '#fff'], spd: 300, life: .9, size: 8, type: 'flame', drag: 3, up: 180, grav: 160, h: 15 });
+    emit(r.x, r.y, 14, { colors: ['#333', '#555', r.look.color], spd: 240, life: 1.4, size: 6, type: 'debris' });
+    Snd.crash();
+  }
+  const p = race.player; if (p && !p.dead && !p.finished) pop(p.x, p.y, r.name.toUpperCase() + ' WRECKED!', '#ff4d4d');
+}
+function racerLeft(r) {
+  r.left = r.dead = true; r.speed = 0; r.nitroOn = false;
+  const p = race.player; if (p) pop(p.x, p.y, r.name.toUpperCase() + ' LEFT', '#fff');
+}
+function mpTick() {
+  if (!MP) return;
+  const now = performance.now(), inRace = race && race.mp && race.netId === MP.raceId;
+  if (MP.role === 'host') {
+    if (inRace && now - MP.sendT > NET_HZ) {
+      MP.sendT = MP.pingT = now;
+      const d = { t: 'snap', id: race.netId, r: race.racers.map(packR) };
+      if (++MP.snapN % 3 === 0) d.tr = race.traffic.map(o => [Math.round(o.s), Math.round(o.d), Math.round(o.speed), Math.round(o.targetD)]);
+      netSend(d);
+    } else if (now - MP.pingT > 2000) { MP.pingT = now; netSend({ t: 'ping' }); }
+    for (const id in MP.conns) if (now - (MP.seen[id] || now) > NET_TIMEOUT) dropPlayer(id);
+  } else {
+    if (inRace && race.player && now - MP.sendT > NET_HZ) { MP.sendT = MP.pingT = now; netSend({ t: 's', id: race.netId, r: packR(race.player) }); }
+    else if (now - MP.pingT > 2000) { MP.pingT = now; netSend({ t: 'ping' }); }
+    if (now - MP.hostSeen > NET_TIMEOUT) { hostGone('Lost connection to the host.'); return; }
+  }
+  if (inRace && race.state === 'results' && now - MP.finT > 500) { MP.finT = now; $('finTable').innerHTML = finTableHTML(); }
+}
+// keep the race (and the connection) alive while this tab is in the background
+setInterval(() => {
+  if (!document.hidden || !MP) return;
+  const now = performance.now();
+  let el = Math.min(2, (now - last) / 1000); last = now;
+  if (race && race.mp) while (el > 1e-4) { const s = Math.min(.05, el); try { update(s); } catch (e) { console.error(e); break; } el -= s; }
+  mpTick();
+}, 250);
+function mpToLobby() { Snd.click(); show('online'); setRaceUI(false); Snd.engine(false); mpStatus('lobby'); renderRoom(); }
+
+$('bOnline').onclick = () => { Snd.init(); Snd.click(); openOnline(); };
+$('bCreate').onclick = () => { Snd.init(); mpCreate(); };
+$('bJoin').onclick = () => { Snd.init(); mpJoin(); };
+$('onCode').addEventListener('keydown', e => { if (e.key === 'Enter') mpJoin(); });
+$('bStart').onclick = () => { Snd.init(); mpStart(); };
+$('bOnBack').onclick = () => { Snd.click(); if (MP) mpLeave(); else demoFor('menu'); };
+$('bCopy').onclick = () => {
+  if (!MP) return;
+  const link = /^https?:$/.test(location.protocol) && window.top === window ? location.origin + location.pathname + '?room=' + MP.code : '';
+  const text = 'Race me on MXRacer! Room code: ' + MP.code + (link ? '\n' + link : '');
+  const ok = () => { $('bCopy').textContent = '✅ Copied!'; setTimeout(() => { $('bCopy').textContent = '📋 Copy invite'; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, () => window.prompt('Copy this invite:', text));
+  else window.prompt('Copy this invite:', text);
+};
+document.querySelectorAll('[data-mp]').forEach(b => b.addEventListener('click', () => { if (b.dataset.mp === 'lobby') mpToLobby(); else { Snd.click(); mpLeave(); } }));
+
+/* =====================================================================
    MAIN LOOP
    ===================================================================== */
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(.05, Math.max(0, (now - last) / 1000)); last = now;
   try { update(dt); render(dt); } catch (e) { console.error(e); }
+  try { mpTick(); } catch (e) { console.error(e); }
   requestAnimationFrame(frame);
 }
 try { initGL(); resizeGL(); } catch (e) { $('glErr').style.display = 'flex'; return; }
 newRace(sel.track, null, true);
 demoFor('menu');
+const roomParam = (location.search.match(/[?&]room=([A-Za-z0-9]{5})/) || [])[1];
+if (roomParam) { openOnline('Enter your name and press Join to race your friend.'); $('onCode').value = roomParam.toUpperCase(); }
 requestAnimationFrame(frame);
-window.__mx = { get race() { return race; }, startRace, keys, sel };
+window.__mx = { get race() { return race; }, get MP() { return MP; }, startRace, keys, sel, update, render, mpTick };
 })();
 </script>
 </body>

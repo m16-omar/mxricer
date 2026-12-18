@@ -8,6 +8,15 @@ A 3D arcade road racing game set on Minna, Niger State roads. Race an okada, kek
 
 Open `index.html` in a modern browser. No install or build step. The 3D engine ([Three.js](https://threejs.org/) r128) loads from cdnjs, so you need an internet connection the first time.
 
+## Play online with friends
+
+1. Press **🌐 Play Online with Friends**, type your name and press **Create a Room**.
+2. Send your friends the 5-letter room code (or the invite link from **Copy invite** when the game is hosted on a website). They press **Join** with that code. Up to 4 players.
+3. Everyone picks a ride. The host picks the track and the opponents: **Fill with AI** (always 4 racers) or **Humans only** (2–4 racers).
+4. The host presses **Start Race**.
+
+Online play is peer-to-peer: browsers connect directly using [PeerJS](https://peerjs.com/) and its free public matchmaking server, so there is no server to run. The host's browser runs the AI rivals and traffic, so the host should keep the game open until everyone finishes. Online races can't be paused. A few strict networks (some offices and schools) block direct connections.
+
 ## Controls
 
 | Action | Keyboard | Touch |
