@@ -243,7 +243,7 @@ body.mp .spOnly,body:not(.mp) .mpOnly{display:none!important}
       <button class="btn yellow" id="bCreate">➕ Create a Room</button>
       <h4>Or join a friend's room</h4>
       <div style="display:flex;gap:8px"><input class="inp code" id="onCode" maxlength="5" autocomplete="off" placeholder="CODE"><button class="btn green" id="bJoin">Join ▶</button></div>
-      <div class="hint">Up to 4 players. Your browsers connect directly to each other, so everyone needs internet.</div>
+      <div class="hint">Up to 4 players. Everyone needs an internet connection.</div>
     </div>
     <div id="onRoom" class="panelBox" style="display:none">
       <div class="hint" style="text-align:center">ROOM CODE · share it with friends</div>
@@ -257,6 +257,7 @@ body.mp .spOnly,body:not(.mp) .mpOnly{display:none!important}
       <div class="seg" id="onTrack"></div>
       <h4>Opponents</h4>
       <div class="seg" id="onFill"></div>
+      <div class="hint" id="onNet" style="text-align:center"></div>
       <button class="btn play" id="bStart" style="font-size:24px;padding:12px 36px;align-self:center;margin-top:6px">🏁 START RACE</button>
     </div>
     <div class="netmsg" id="onMsg"></div>
@@ -2114,6 +2115,11 @@ $('menuMute').onclick = () => toggleMute();
    ===================================================================== */
 const NET_V = 1, NET_PREFIX = 'mxracer-v1-', CODE_CH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', NET_HZ = 66, NET_TIMEOUT = 20000;
 const PEER_SRC = ['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js', 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
+// fallback when a direct browser-to-browser link is blocked (strict routers, mobile data):
+// messages go through a free public MQTT relay instead
+const MQTT_SRC = ['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js', 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'];
+const RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+const DIRECT_WAIT = 7000, RELAY_WAIT = 6000;
 const EXTRA_NAMES = ['Bala', 'Ngozi', 'Sani', 'Ada', 'Yusuf', 'Kemi', 'Ibrahim', 'Zainab'];
 const ALT_COLORS = { okada: ['#dc2626', '#1d4ed8', '#111827'], keke: ['#22c55e', '#38bdf8', '#f97316'], danfo: ['#f97316', '#e5e7eb', '#22c55e'], van: ['#fde047', '#38bdf8', '#a3e635'] };
 let MP = null;
@@ -2128,13 +2134,42 @@ function netErrText(e) {
   if (t === 'browser-incompatible') return 'This browser does not support online play.';
   return 'Connection problem' + (t ? ' (' + t + ')' : '') + '. Try again.';
 }
-function loadPeer() {
-  if (window.Peer) return Promise.resolve();
-  return PEER_SRC.reduce((pr, src) => pr.catch(() => new Promise((ok, no) => {
+function loadLib(srcs, name) {
+  if (window[name]) return Promise.resolve();
+  return srcs.reduce((pr, src) => pr.catch(() => new Promise((ok, no) => {
     const s = document.createElement('script'); s.src = src;
-    s.onload = () => window.Peer ? ok() : no(); s.onerror = () => { s.remove(); no(); };
+    s.onload = () => window[name] ? ok() : no(); s.onerror = () => { s.remove(); no(); };
     document.head.appendChild(s);
   })), Promise.reject());
+}
+const loadPeer = () => loadLib(PEER_SRC, 'Peer'), loadMqtt = () => loadLib(MQTT_SRC, 'mqtt');
+const rid = () => Math.random().toString(36).slice(2, 10);
+const topicBase = code => 'mxracer/v1/' + code + '/';
+const parseMsg = b => { try { return JSON.parse(typeof b === 'string' ? b : new TextDecoder().decode(b)); } catch (e) { return null; } };
+function relayConnect(url) {
+  return new Promise((ok, no) => {
+    let c; try { c = mqtt.connect(url, { clean: true, connectTimeout: RELAY_WAIT, reconnectPeriod: 3000, keepalive: 30 }); } catch (e) { no(e); return; }
+    const to = setTimeout(() => { try { c.end(true); } catch (e) {} no(new Error('timeout')); }, RELAY_WAIT + 500);
+    c.once('connect', () => { clearTimeout(to); ok(c); });
+    c.on('error', () => {});
+  });
+}
+// an object that behaves like a PeerJS DataConnection but sends through the relay
+function relayLink(cli, topicOut, peer, from) {
+  const h = {};
+  return { peer, open: true, relay: true,
+    on(ev, fn) { (h[ev] = h[ev] || []).push(fn); },
+    emit(ev, x) { (h[ev] || []).forEach(fn => fn(x)); },
+    send(d) { if (this.open && cli.connected) cli.publish(topicOut, JSON.stringify(from ? { f: from, d } : d)); },
+    close() { if (!this.open) return; this.open = false; this.emit('close'); } };
+}
+function netNote() {
+  const el = $('onNet'); if (!el) return;
+  if (!MP) { el.textContent = ''; return; }
+  if (MP.role === 'host') {
+    const direct = MP.peer && !MP.peer.destroyed && !MP.peer.disconnected, relay = MP.relays.length > 0;
+    el.textContent = 'Connection: direct ' + (direct ? '✓' : '✗') + ' · relay ' + (relay ? '✓' : MP.relayFail ? '✗' : '…');
+  } else el.textContent = 'Connected to the host ' + (MP.conn && MP.conn.relay ? 'through the relay' : 'directly');
 }
 function myName() {
   const n = cleanName($('onName').value);
@@ -2176,6 +2211,7 @@ function renderRoom() {
   seg('onFill', [[true, '🤖 Fill with AI'], [false, '👥 Humans only']], MP.fill, host ? v => { MP.fill = v; mpLobbyOut(); renderRoom(); } : null);
   $('onHostOnly').style.display = host ? 'none' : '';
   $('bStart').style.display = host ? '' : 'none';
+  netNote();
   const n = MP.players.length;
   if (host) netMsg(n < 2 ? 'Share the room code with a friend. You need at least 2 players to start.' : n + ' players ready. Start when you like!');
   else netMsg(MP.players.some(p => p.st === 'racing' && p.id !== MP.myId) ? 'A race is on. You will join the next one…' : 'Waiting for the host to start the race…');
@@ -2185,25 +2221,91 @@ function renderRoom() {
 async function mpCreate() {
   if (MP) return;
   const name = myName(); setBusy(true); netMsg('Creating room…');
-  try { await loadPeer(); } catch (e) { setBusy(false); netMsg('Could not load online play. Check your internet connection.', true); return; }
+  const libs = await Promise.allSettled([loadPeer(), loadMqtt()]);
+  const hasPeer = libs[0].status === 'fulfilled', hasMqtt = libs[1].status === 'fulfilled';
+  if (!hasPeer && !hasMqtt) { setBusy(false); netMsg('Could not load online play. Check your internet connection.', true); return; }
+  const newCode = () => Array.from({ length: 5 }, () => CODE_CH[Math.floor(Math.random() * CODE_CH.length)]).join('');
+  const open = (code, peer) => {
+    if (MP) { if (peer) peer.destroy(); return; }
+    const id = peer ? peer.id : 'h-' + rid();
+    MP = { role: 'host', peer: peer || null, code, myId: id, name, players: [{ id, name, rider: sel.rider, st: 'lobby' }], track: sel.track, fill: true,
+      conns: {}, seen: {}, lats: {}, raceId: 0, sendT: 0, pingT: 0, snapN: 0, finT: 0, relays: [], relayFail: false };
+    if (peer) peer.on('connection', hostConn);
+    if (hasMqtt) hostRelays(); else MP.relayFail = true;
+    enterRoom();
+  };
+  if (!hasPeer) { open(newCode(), null); return; }
   const attempt = n => {
-    const code = Array.from({ length: 5 }, () => CODE_CH[Math.floor(Math.random() * CODE_CH.length)]).join('');
-    const peer = new Peer(NET_PREFIX + code, { debug: 0 });
-    peer.on('open', id => {
-      if (MP) return;
-      MP = { role: 'host', peer, code, myId: id, name, players: [{ id, name, rider: sel.rider, st: 'lobby' }], track: sel.track, fill: true,
-        conns: {}, seen: {}, raceId: 0, sendT: 0, pingT: 0, snapN: 0, finT: 0 };
-      peer.on('connection', hostConn);
-      enterRoom();
-    });
-    peer.on('disconnected', () => { if (MP && MP.peer === peer && !peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch (e) {} }, 1500); });
+    const code = newCode(), peer = new Peer(NET_PREFIX + code, { debug: 0 });
+    let settled = false;
+    const fallback = e => {
+      if (settled) return; settled = true; clearTimeout(to); peer.destroy();
+      if (e && e.type === 'unavailable-id' && n < 4) { attempt(n + 1); return; }
+      if (hasMqtt) open(code, null); else { setBusy(false); netMsg(netErrText(e), true); }
+    };
+    const to = setTimeout(() => fallback(null), DIRECT_WAIT);
+    peer.on('open', () => { if (settled) return; settled = true; clearTimeout(to); open(code, peer); });
+    peer.on('disconnected', () => { if (MP && MP.peer === peer && !peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch (e) {} }, 1500); netNote(); });
     peer.on('error', e => {
-      if (e.type === 'unavailable-id' && n < 4 && !MP) { peer.destroy(); attempt(n + 1); return; }
-      if (MP && MP.peer === peer) { if (e.type !== 'peer-unavailable') netMsg(netErrText(e), true); return; }
-      peer.destroy(); setBusy(false); netMsg(netErrText(e), true);
+      if (MP && MP.peer === peer) { if (e.type !== 'peer-unavailable') netNote(); return; }
+      fallback(e);
     });
   };
   attempt(0);
+}
+function hostRelays() {
+  const me = MP, base = topicBase(MP.code);
+  let pending = RELAYS.length;
+  for (const url of RELAYS) relayConnect(url).then(cli => {
+    if (MP !== me) { cli.end(true); return; }
+    me.relays.push(cli); netNote();
+    cli.subscribe(base + 'h');
+    cli.on('message', (topic, buf) => {
+      if (MP !== me) return;
+      const m = parseMsg(buf); if (!m || typeof m.f !== 'string' || !m.d || typeof m.d !== 'object') return;
+      let link = me.conns[m.f];
+      if (!link || !link.relay) {
+        if (m.d.t !== 'hello') return;
+        link = relayLink(cli, base + 'c/' + m.f, m.f, null);
+        hostConn(link);
+      }
+      link.emit('data', m.d);
+    });
+  }, () => { if (--pending === 0 && MP === me && !me.relays.length) { me.relayFail = true; netNote(); } });
+}
+function tryDirect(code) {
+  return new Promise(res => {
+    const peer = new Peer({ debug: 0 });
+    let over = false;
+    const end = conn => { if (over) { if (conn) conn.close(); return; } over = true; clearTimeout(to); res({ peer, conn }); };
+    const to = setTimeout(() => end(null), DIRECT_WAIT);
+    peer.on('open', () => {
+      const conn = peer.connect(NET_PREFIX + code, { serialization: 'json', reliable: true });
+      conn.on('open', () => end(conn));
+    });
+    peer.on('error', () => end(null));
+  });
+}
+async function tryRelay(code, myId, name) {
+  const base = topicBase(code);
+  for (const url of RELAYS) {
+    let cli; try { cli = await relayConnect(url); } catch (e) { continue; }
+    const link = relayLink(cli, base + 'h', 'host', myId);
+    const first = await new Promise(res => {
+      const to = setTimeout(() => res(null), RELAY_WAIT);
+      cli.on('message', (t, buf) => {
+        const d = parseMsg(buf); if (!d) return;
+        if (!link.got) { link.got = true; clearTimeout(to); res(d); } else link.emit('data', d);
+      });
+      cli.subscribe(base + 'c/' + myId, err => {
+        if (err) { clearTimeout(to); res(null); return; }
+        link.send({ t: 'hello', v: NET_V, name, rider: sel.rider });
+      });
+    });
+    if (first) return { cli, link, first };
+    cli.end(true);
+  }
+  return null;
 }
 async function mpJoin() {
   if (MP) return;
@@ -2211,23 +2313,39 @@ async function mpJoin() {
   $('onCode').value = code;
   if (code.length !== 5) { netMsg('Enter the 5-letter room code.', true); return; }
   const name = myName(); setBusy(true); netMsg('Joining room ' + code + '…');
-  try { await loadPeer(); } catch (e) { setBusy(false); netMsg('Could not load online play. Check your internet connection.', true); return; }
-  const peer = new Peer({ debug: 0 });
-  let done = false;
-  const fail = text => { if (done) return; done = true; clearTimeout(to); peer.destroy(); setBusy(false); netMsg(text, true); };
-  const to = setTimeout(() => fail('Could not reach room ' + code + '. Check the code, or ask the host to create a new room.'), 15000);
-  peer.on('open', id => {
-    const conn = peer.connect(NET_PREFIX + code, { serialization: 'json', reliable: true });
-    conn.on('open', () => {
-      if (done) return; done = true; clearTimeout(to);
-      MP = { role: 'client', peer, conn, code, myId: id, name, players: [], track: 0, fill: true, raceId: -1, hostSeen: performance.now(), sendT: 0, pingT: 0, finT: 0 };
-      conn.send({ t: 'hello', v: NET_V, name, rider: sel.rider });
-      enterRoom();
-    });
+  const libs = await Promise.allSettled([loadPeer(), loadMqtt()]);
+  const hasPeer = libs[0].status === 'fulfilled', hasMqtt = libs[1].status === 'fulfilled';
+  if (!hasPeer && !hasMqtt) { setBusy(false); netMsg('Could not load online play. Check your internet connection.', true); return; }
+  const base = { role: 'client', code, name, players: [], track: 0, fill: true, raceId: -1, hostSeen: performance.now(), sendT: 0, pingT: 0, finT: 0, relays: [], lat: 0 };
+  // 1) direct browser-to-browser connection
+  const direct = hasPeer ? await tryDirect(code) : null;
+  if (MP) { if (direct) { if (direct.conn) direct.conn.close(); direct.peer.destroy(); } return; }
+  if (direct && direct.conn) {
+    const conn = direct.conn;
+    MP = Object.assign(base, { peer: direct.peer, conn, myId: direct.peer.id });
     conn.on('data', clientData);
     conn.on('close', () => { if (MP && MP.conn === conn) hostGone('The host closed the room.'); });
-  });
-  peer.on('error', e => { if (!done) fail(netErrText(e)); else if (MP && MP.peer === peer && e.type !== 'peer-unavailable') netMsg(netErrText(e), true); });
+    conn.send({ t: 'hello', v: NET_V, name, rider: sel.rider });
+    enterRoom();
+    return;
+  }
+  // 2) relay fallback
+  const myId = direct && direct.peer.id ? direct.peer.id : 'c-' + rid();
+  if (direct) direct.peer.destroy();
+  if (hasMqtt) {
+    netMsg('Direct link blocked on this network. Connecting through the relay…');
+    const rl = await tryRelay(code, myId, name);
+    if (rl && !MP) {
+      MP = Object.assign(base, { peer: null, conn: rl.link, myId, relays: [rl.cli] });
+      rl.link.on('data', clientData);
+      enterRoom();
+      clientData(rl.first);
+      return;
+    }
+    if (rl) rl.cli.end(true);
+  }
+  setBusy(false);
+  netMsg('Could not reach room ' + code + '. Check the code, and make sure the host still has the room open.', true);
 }
 function enterRoom() {
   document.body.classList.add('mp'); setBusy(false);
@@ -2236,8 +2354,11 @@ function enterRoom() {
 function mpLeave(text, err) {
   if (MP) {
     if (MP.role === 'host') netSend({ t: 'bye', why: 'The host closed the room.' }); else netSend({ t: 'bye' });
-    const peer = MP.peer; MP = null;
-    setTimeout(() => { try { peer.destroy(); } catch (e) {} }, 300);
+    const peer = MP.peer, relays = MP.relays || []; MP = null;
+    setTimeout(() => {
+      try { if (peer) peer.destroy(); } catch (e) {}
+      for (const c of relays) { try { c.end(false); } catch (e) {} }
+    }, 400);
   }
   document.body.classList.remove('mp');
   if (race && race.mp) race.mp = false;
@@ -2267,6 +2388,7 @@ function hostData(c, d) {
   MP.seen[c.peer] = performance.now();
   if (d.t === 'hello') {
     const no = why => { try { c.send({ t: 'bye', why }); } catch (e) {} setTimeout(() => c.close(), 400); };
+    if (MP.players.some(p => p.id === c.peer)) { MP.conns[c.peer] = c; mpLobbyOut(); return; }
     if (d.v !== NET_V) return no('The host has a different version of MXRacer. Both players should refresh the page.');
     if (MP.players.length >= 4) return no('That room is full (4 players).');
     MP.conns[c.peer] = c;
@@ -2281,6 +2403,8 @@ function hostData(c, d) {
   } else if (d.t === 'rider' && RIDERS[d.rider]) { pl.rider = d.rider; mpLobbyOut(); renderRoom(); }
   else if (d.t === 'status') { pl.st = d.st === 'racing' ? 'racing' : 'lobby'; mpLobbyOut(); renderRoom(); }
   else if (d.t === 'bye') dropPlayer(c.peer);
+  else if (d.t === 'png') { try { c.send({ t: 'pong', ts: d.ts }); } catch (e) {} }
+  else if (d.t === 'pong' && d.ts > 0) { const l = clamp((performance.now() - d.ts) / 2000, 0, .5), o = MP.lats[c.peer]; MP.lats[c.peer] = o == null ? l : lerp(o, l, .3); }
 }
 function dropPlayer(id) {
   if (!MP || MP.role !== 'host') return;
@@ -2302,6 +2426,8 @@ function clientData(d) {
   else if (d.t === 'start') beginNetRace(d);
   else if (d.t === 'snap') applySnap(d);
   else if (d.t === 'bye') hostGone(d.why || 'The host closed the room.');
+  else if (d.t === 'png') netSend({ t: 'pong', ts: d.ts });
+  else if (d.t === 'pong' && d.ts > 0) { const l = clamp((performance.now() - d.ts) / 2000, 0, .5); MP.lat = MP.lat ? lerp(MP.lat, l, .3) : l; }
 }
 
 /* ---- racing ---- */
@@ -2378,7 +2504,7 @@ function applySnap(d) {
 }
 function updateRemote(r, dt) {
   const n = r.netS; if (!n) return;
-  const T = race.T, age = Math.min(.25, (performance.now() - n.at) / 1000);
+  const T = race.T, age = Math.min(.6, (performance.now() - n.at) / 1000 + netLag(r));
   const ex = n.x + Math.cos(n.a) * n.sp * age, ey = n.y + Math.sin(n.a) * n.sp * age, dx = ex - r.x, dy = ey - r.y;
   if (dx * dx + dy * dy > 250 * 250) { r.x = ex; r.y = ey; r.angle = n.a; }
   else { const k = Math.min(1, dt * 12); r.x += dx * k; r.y += dy * k; r.angle += angDiff(r.angle, n.a) * k; }
@@ -2392,6 +2518,13 @@ function updateRemote(r, dt) {
   }
   if (n.f & 8) racerLeft(r);
   else if (n.f & 4) remoteWreck(r);
+}
+// how old a remote racer's latest state already was when it arrived
+function netLag(r) {
+  if (!MP) return 0;
+  if (MP.role === 'host') return MP.lats[r.peerId] || 0;
+  const hostId = MP.players[0] && MP.players[0].id;
+  return (MP.lat || 0) * (r.human && r.peerId !== hostId ? 2 : 1);
 }
 function remoteWreck(r) {
   r.dead = true; r.speed = 0; r.nitroOn = false;
@@ -2409,6 +2542,7 @@ function racerLeft(r) {
 function mpTick() {
   if (!MP) return;
   const now = performance.now(), inRace = race && race.mp && race.netId === MP.raceId;
+  if (now - (MP.rttT || 0) > 2000) { MP.rttT = now; netSend({ t: 'png', ts: now }); }
   if (MP.role === 'host') {
     if (inRace && now - MP.sendT > NET_HZ) {
       MP.sendT = MP.pingT = now;
